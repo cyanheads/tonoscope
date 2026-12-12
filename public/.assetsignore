@@ -1,0 +1,12 @@
+# Only the entry point, link previews and Vite output belong in the asset manifest.
+/*
+!/index.html
+!/favicon.svg
+!/og.jpg
+!/assets/
+/assets/*
+!/assets/*.js
+!/assets/*.css
+!/assets/*.woff
+!/assets/*.woff2
+.*
