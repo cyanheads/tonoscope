@@ -36,6 +36,17 @@ function noise(length = 2048, seed = 7): Float32Array {
 const cents = (a: number, b: number) => Math.abs(1200 * Math.log2(a / b));
 
 describe('detectPitch', () => {
+  it.each([44100, 48000, 96000])('resolves both ends of the vocal range at %i Hz', (rate) => {
+    for (const hz of [65, 80, 137, 440, 987.77, 1397, 1400]) {
+      const samples = Float32Array.from({ length: 2048 }, (_, i) =>
+        Math.sin((2 * Math.PI * i * hz) / rate),
+      );
+      const reading = detectPitch(samples, rate);
+      expect(cents(reading?.frequency ?? 0, hz), `${hz} Hz`).toBeLessThan(5);
+      expect(reading?.clarity).toBeGreaterThan(0.95);
+    }
+  });
+
   it.each([98, 146.83, 220, 440, 659.25, 987.77])('finds a pure %f Hz sine within 5 cents', (f) => {
     const reading = detectPitch(tone(f, [1]), RATE);
     expect(reading).not.toBeNull();
