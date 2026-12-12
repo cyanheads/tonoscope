@@ -13,9 +13,11 @@
  * @module scripts/snapshot
  */
 
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const args = process.argv.slice(2);
@@ -44,56 +46,59 @@ interface CdpReply {
   error?: { message: string };
 }
 
+const run = new AbortController();
+const { signal } = run;
+const wait = (ms: number) => delay(ms, undefined, { signal });
+let sceneName = 'startup';
+
 async function devtoolsTarget(profile: string): Promise<string> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
+  while (true) {
+    signal.throwIfAborted();
     const file = Bun.file(join(profile, 'DevToolsActivePort'));
     if (await file.exists()) {
       const [port] = (await file.text()).split('\n');
-      const targets = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as {
-        type: string;
-        webSocketDebuggerUrl: string;
-      }[];
-      const page = targets.find((t) => t.type === 'page');
-      if (page) return page.webSocketDebuggerUrl;
+      if (port && /^\d+$/.test(port)) {
+        const response = await fetch(`http://127.0.0.1:${port}/json`, { signal });
+        const targets: unknown = await response.json();
+        if (!Array.isArray(targets)) throw new Error('Invalid DevTools target list');
+        const page = targets.find((target) => target.type === 'page');
+        if (typeof page?.webSocketDebuggerUrl === 'string') return page.webSocketDebuggerUrl;
+      }
     }
-    await Bun.sleep(100);
+    await wait(100);
   }
-  throw new Error('Chrome did not expose a DevTools page target within 15 s');
 }
 
-const profile = await mkdtemp(join(tmpdir(), 'tonoscope-chrome-'));
-const chrome = Bun.spawn(
-  [
-    CHROME,
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    `--window-size=${width},${height}`,
-    '--enable-unsafe-webgpu',
-    '--enable-gpu',
-    '--hide-scrollbars',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--mute-audio',
-    '--autoplay-policy=no-user-gesture-required',
-    'about:blank',
-  ],
-  { stdout: 'ignore', stderr: 'ignore' },
-);
+function launch(profile: string) {
+  return Bun.spawn(
+    [
+      CHROME,
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      `--window-size=${width},${height}`,
+      '--enable-unsafe-webgpu',
+      '--enable-gpu',
+      '--hide-scrollbars',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--mute-audio',
+      '--autoplay-policy=no-user-gesture-required',
+      'about:blank',
+    ],
+    { stdout: 'ignore', stderr: 'ignore' },
+  );
+}
 
-const ws = new WebSocket(await devtoolsTarget(profile));
-await new Promise((ok, fail) => {
-  ws.addEventListener('open', ok, { once: true });
-  ws.addEventListener('error', () => fail(new Error('DevTools websocket failed')), { once: true });
-});
-
+let ws: WebSocket | undefined;
 let seq = 0;
-const pending = new Map<number, (reply: CdpReply) => void>();
+let resolveReply: ((reply: CdpReply) => void) | undefined;
 const errors: string[] = [];
-ws.addEventListener('message', (event) => {
-  const reply = JSON.parse(String(event.data)) as CdpReply;
-  if (reply.id !== undefined) pending.get(reply.id)?.(reply);
+function logEvent(reply: CdpReply): void {
+  if (reply.method === 'Log.entryAdded') {
+    const entry = reply.params?.entry as { level: string; text: string };
+    if (entry.level === 'error') errors.push(entry.text);
+  }
   if (reply.method === 'Runtime.exceptionThrown') errors.push(JSON.stringify(reply.params));
   if (reply.method === 'Runtime.consoleAPICalled') {
     const params = reply.params as { type: string; args: { value?: unknown }[] };
@@ -102,19 +107,31 @@ ws.addEventListener('message', (event) => {
       errors.push(`${params.type}: ${text}`);
     else console.log(`page: ${text}`);
   }
-});
+}
 
-function send(
+/** The script issues one command at a time. Only its matching response completes this wait. */
+async function send(
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<Record<string, unknown>> {
-  return new Promise((ok, fail) => {
-    seq += 1;
-    pending.set(seq, (reply) =>
-      reply.error ? fail(new Error(`${method}: ${reply.error.message}`)) : ok(reply.result ?? {}),
-    );
-    ws.send(JSON.stringify({ id: seq, method, params }));
-  });
+  signal.throwIfAborted();
+  const id = ++seq;
+  const timer = setTimeout(() => run.abort(new Error(`${method} timed out`)), 30_000);
+  try {
+    const socket = ws;
+    if (!socket) throw new Error('DevTools is not connected');
+    const reply = await new Promise<CdpReply>((resolve, reject) => {
+      resolveReply = resolve;
+      signal.onabort = () => reject(signal.reason);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    if (reply.error) throw new Error(`${method}: ${reply.error.message}`);
+    return reply.result ?? {};
+  } finally {
+    resolveReply = undefined;
+    signal.onabort = null;
+    clearTimeout(timer);
+  }
 }
 
 async function evaluate(expression: string): Promise<unknown> {
@@ -135,18 +152,21 @@ async function shoot(name: string): Promise<void> {
   console.log(file);
 }
 
-try {
+async function capture(): Promise<void> {
   await mkdir(outDir, { recursive: true });
   await send('Page.enable');
   await send('Runtime.enable');
+  await send('Log.enable');
   await send('Emulation.setDeviceMetricsOverride', {
     width,
     height,
     deviceScaleFactor: 1,
     mobile: false,
   });
-  await send('Page.navigate', { url });
-  await Bun.sleep(1500);
+  sceneName = '00-title';
+  const navigation = await send('Page.navigate', { url });
+  if (navigation.errorText) throw new Error(`Navigation failed: ${navigation.errorText}`);
+  await wait(1500);
   const ready = await evaluate(
     `new Promise((ok) => { const t = setInterval(() => { if (window.tonoscope || document.querySelector('.unsupported:not([hidden])')) { clearInterval(t); ok(!!window.tonoscope); } }, 100); })`,
   );
@@ -154,34 +174,69 @@ try {
     await shoot('unsupported');
     throw new Error('The page reported that WebGPU is unavailable in headless Chrome');
   }
-  await Bun.sleep(settle * 1000);
-  await shoot('00-title');
+  await wait(settle * 1000);
+  await shoot(sceneName);
   await evaluate(
     `document.querySelector('[data-action="begin-silent"]').click(); document.querySelector('[data-way="play"]').click();`,
   );
 
   for (const [i, scene] of scenes.entries()) {
+    sceneName = `${String(i + 1).padStart(2, '0')}-vessel${scene.vessel}-deg${scene.degrees.join('+')}`;
     await evaluate(`window.tonoscope.setVessel(${scene.vessel})`);
-    await Bun.sleep(3800);
+    await wait(3800);
     await evaluate(
       `(() => { const t = window.tonoscope; const now = performance.now() / 1000;
         ${JSON.stringify(scene.degrees)}.forEach((d) => t.instrument.noteOn(now, d, { velocity: 0.9, pan: 0, bowed: true, source: 'key', holdFor: ${settle} })); })()`,
     );
-    await Bun.sleep(settle * 1000);
-    await shoot(
-      `${String(i + 1).padStart(2, '0')}-vessel${scene.vessel}-deg${scene.degrees.join('+')}`,
-    );
+    await wait(settle * 1000);
+    await shoot(sceneName);
   }
   if (args.includes('--about')) {
+    sceneName = '99-about';
     await evaluate(`document.querySelector('.utilities [data-action="about"]').click()`);
-    await Bun.sleep(900);
-    await shoot('99-about');
+    await wait(900);
+    await shoot(sceneName);
   }
   const stats = await evaluate(`({ grains: window.tonoscope.particles.count })`);
   console.log('stats', JSON.stringify(stats));
   if (errors.length) console.error(`page errors:\n  ${errors.join('\n  ')}`);
+}
+
+const profile = await mkdtemp(join(tmpdir(), 'tonoscope-chrome-'));
+const interrupt = (name: string) => run.abort(new Error(name));
+process.once('SIGINT', interrupt);
+process.once('SIGTERM', interrupt);
+let chrome: ReturnType<typeof launch> | undefined;
+const startup = setTimeout(() => run.abort(new Error('DevTools startup timed out')), 30_000);
+try {
+  chrome = launch(profile);
+  const exited = chrome.exited.then((code) => run.abort(new Error(`Chrome exited (${code})`)));
+  try {
+    const target = await devtoolsTarget(profile);
+    sceneName = 'DevTools connection';
+    ws = new WebSocket(target);
+    ws.onclose = () => run.abort(new Error('DevTools disconnected'));
+    ws.onerror = () => run.abort(new Error('DevTools socket failed'));
+    ws.onmessage = (event) => {
+      const reply = JSON.parse(String(event.data)) as CdpReply;
+      if (reply.id === seq) resolveReply?.(reply);
+      else logEvent(reply);
+    };
+    await once(ws, 'open', { signal });
+    clearTimeout(startup);
+    await capture();
+  } catch (cause) {
+    throw new Error(`Snapshot failed at ${sceneName}`, { cause: signal.reason ?? cause });
+  } finally {
+    ws?.close();
+    chrome.kill();
+    const force = setTimeout(() => chrome?.kill('SIGKILL'), 5000);
+    await exited;
+    clearTimeout(force);
+  }
 } finally {
-  ws.close();
-  chrome.kill();
+  clearTimeout(startup);
   await rm(profile, { recursive: true, force: true });
+  process.off('SIGINT', interrupt);
+  process.off('SIGTERM', interrupt);
 }
