@@ -38,8 +38,9 @@ export class Microphone {
     if (!navigator.mediaDevices?.getUserMedia) {
       return { ok: false, reason: 'unavailable', detail: 'getUserMedia is not supported here' };
     }
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
       const source = new MediaStreamAudioSourceNode(ctx, { mediaStream: stream });
@@ -47,6 +48,7 @@ export class Microphone {
       source.connect(analyser);
       return { ok: true, microphone: new Microphone(ctx, stream, analyser) };
     } catch (error) {
+      if (stream) for (const track of stream.getTracks()) track.stop();
       const denied = error instanceof DOMException && error.name === 'NotAllowedError';
       return { ok: false, reason: denied ? 'denied' : 'unavailable', detail: String(error) };
     }
