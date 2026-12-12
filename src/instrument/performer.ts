@@ -28,6 +28,12 @@ interface Press {
   pinched: boolean;
 }
 
+interface Pinch {
+  distance: number;
+  x: number;
+  y: number;
+}
+
 /**
  * Wheel deltas in lines (Firefox's mouse wheel, usually 3 a notch) become pixels at this height, so
  * a notch zooms about as far as the ~100 px other browsers report.
@@ -46,7 +52,8 @@ export class Performer {
   private readonly presses = new Map<number, Press>();
   private readonly keys = new Map<string, number>();
   private orbiting: { x: number; y: number } | null = null;
-  private pinch: { distance: number; x: number; y: number } | null = null;
+  private pinch: Pinch | null = null;
+  private gestureScale: number | null = null;
   private stirState = { ndcX: 0, ndcY: 0, movedAt: Number.NEGATIVE_INFINITY };
   private readonly stage: HTMLCanvasElement;
   private readonly instrument: Instrument;
@@ -69,10 +76,16 @@ export class Performer {
     stage.addEventListener('pointercancel', this.onPointerUp);
     stage.addEventListener('lostpointercapture', this.onPointerUp);
     stage.addEventListener('wheel', this.onWheel, { passive: false });
+    for (const event of ['gesturestart', 'gesturechange', 'gestureend']) {
+      stage.addEventListener(event, this.onGesture, { passive: false });
+    }
     stage.addEventListener('contextmenu', (event) => event.preventDefault());
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.releaseEverything);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.releaseEverything();
+    });
   }
 
   get stir(): Stir {
@@ -106,7 +119,18 @@ export class Performer {
     this.presses.clear();
     this.orbiting = null;
     this.pinch = null;
+    this.gestureScale = null;
   };
+
+  private measurePinch(): Pinch | null {
+    const [a, b] = this.presses.values();
+    if (!a || !b) return null;
+    return {
+      distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+    };
+  }
 
   private strike(press: Press, velocityScale: number): void {
     const rect = this.stage.getBoundingClientRect();
@@ -155,14 +179,8 @@ export class Performer {
         p.noteId = null;
         p.pinched = true;
       }
-      const [a, b] = [...this.presses.values()];
-      if (a && b) {
-        this.pinch = {
-          distance: Math.hypot(a.x - b.x, a.y - b.y),
-          x: (a.x + b.x) / 2,
-          y: (a.y + b.y) / 2,
-        };
-      }
+      this.gestureScale = null;
+      this.pinch = this.measurePinch();
       return;
     }
     if (!press.pinched) this.strike(press, 1);
@@ -183,14 +201,11 @@ export class Performer {
     press.y = event.clientY;
 
     if (this.pinch) {
-      const [a, b] = [...this.presses.values()];
-      if (!a || !b) return;
-      const distance = Math.hypot(a.x - b.x, a.y - b.y);
-      const x = (a.x + b.x) / 2;
-      const y = (a.y + b.y) / 2;
-      this.camera.zoom(this.pinch.distance / Math.max(distance, 1));
-      this.camera.orbit(-(x - this.pinch.x) * 0.006, (y - this.pinch.y) * 0.005);
-      this.pinch = { distance, x, y };
+      const next = this.measurePinch();
+      if (!next) return;
+      this.camera.zoom(this.pinch.distance / next.distance);
+      this.camera.orbit(-(next.x - this.pinch.x) * 0.006, (next.y - this.pinch.y) * 0.005);
+      this.pinch = next;
       return;
     }
     if (press.pinched) return;
@@ -209,7 +224,22 @@ export class Performer {
     if (!press) return;
     if (press.noteId !== null) this.instrument.noteOff(this.hooks.now(), press.noteId);
     this.presses.delete(event.pointerId);
-    if (this.presses.size < 2) this.pinch = null;
+    if (this.pinch) this.pinch = this.measurePinch();
+  };
+
+  /** Safari reports cumulative trackpad scale. Touch pointers already handle iOS pinches. */
+  private readonly onGesture = (event: Event): void => {
+    event.preventDefault();
+    if (event.type === 'gestureend' || this.pinch) {
+      this.gestureScale = null;
+      return;
+    }
+    if (!('scale' in event) || typeof event.scale !== 'number' || !(event.scale > 0)) return;
+    if (event.type === 'gesturestart') this.gestureScale = event.scale;
+    else if (this.gestureScale !== null) {
+      this.camera.zoom(this.gestureScale / event.scale);
+      this.gestureScale = event.scale;
+    }
   };
 
   private readonly onWheel = (event: WheelEvent): void => {
