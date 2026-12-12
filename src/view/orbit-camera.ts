@@ -71,15 +71,20 @@ export class OrbitCamera {
     this.zoomFactor = Math.min(2.2, Math.max(0.5, this.zoomFactor * factor));
   }
 
-  update(dt: number, aspect: number): CameraState {
+  update(dt: number, aspect: number, footerFraction = 0): CameraState {
     this.aspect = aspect;
     this.goalYaw += this.spin * dt;
     const ease = 1 - Math.exp(-dt * 2.4);
     this.yaw += (this.goalYaw - this.yaw) * ease;
     this.pitch += (this.goalPitch - this.pitch) * ease;
     this.height += (this.goalHeight - this.height) * ease;
-    // Framings are set for landscape; a narrow screen backs away so the vessel still fits across.
-    const portraitFit = Math.max(1, 0.92 / aspect);
+    // Ease back through square layouts. On short screens the controls limit the available height.
+    const portraitFit = Math.max(
+      1,
+      0.92 / aspect,
+      1 + 0.24 * (1.5 - aspect),
+      0.7 / Math.max(0.3, 1 - 2 * footerFraction),
+    );
     this.distance += (this.goalDistance * this.zoomFactor * portraitFit - this.distance) * ease;
 
     const cp = Math.cos(this.pitch);

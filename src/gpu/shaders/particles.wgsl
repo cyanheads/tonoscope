@@ -4,7 +4,7 @@
 
 struct View {
   viewProj: mat4x4f,
-  eye: vec4f,    // camera position xyz, time
+  eye: vec4f,    // camera position xyz, top edge of the footer in NDC
   shade: vec4f,  // grain intensity, reflection gain, floor y, energy gain
   fog: vec4f,    // near, far, hot mix, rim gain (0 when the vessel has no rim)
 };
@@ -38,6 +38,9 @@ fn grainVertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u3
   let depth = 1.0 - smoothstep(V.fog.x, V.fog.y, distance(w, V.eye.xyz));
   var out: GrainOut;
   out.clip = V.viewProj * vec4f(w, 1.0);
+  if (inst == 1u) {
+    gain *= smoothstep(V.eye.w, V.eye.w + 0.18, out.clip.y / out.clip.w);
+  }
   out.color = hot * V.shade.x * (0.55 + energy * V.shade.w) * gain * mix(0.3, 1.0, depth);
   return out;
 }

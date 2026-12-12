@@ -16,7 +16,7 @@ export interface Look {
   readonly energyGain: number;
   /** How far energetic grains shift toward white. */
   readonly hotMix: number;
-  /** Fraction of last frame kept, 0–1: longer light trails as it rises. */
+  /** Fraction of light retained over 1/60 second. */
   readonly trail: number;
   readonly exposure: number;
   readonly bloom: number;
@@ -43,8 +43,9 @@ export interface RenderStep {
   readonly viewProj: Float32Array;
   readonly eye: readonly [number, number, number];
   readonly time: number;
+  readonly dt: number;
   /** Mirror floor under the vessel, or null. */
-  readonly floor: { readonly y: number; readonly gain: number } | null;
+  readonly floor: { readonly y: number; readonly gain: number; readonly fadeEndNdc: number } | null;
   /** Brightness of the rim grains outlining a flat vessel; 0 when the vessel has no rim. */
   readonly rimGain: number;
   /** Atmosphere color (linear) and amount. */
@@ -309,11 +310,12 @@ export class Renderer {
     if (!hdrView || !compositeGroup) throw new Error('Renderer.resize() must run before encode()');
     const look = step.look;
     const density = this.pixelCount / this.particles.count;
-    const grain = look.grainGain * density * (1 - look.trail) * step.intensity;
+    const trail = look.trail ** (step.dt * 60);
+    const grain = look.grainGain * density * (1 - trail) * step.intensity;
 
     const v = this.viewData;
     v.set(step.viewProj, 0);
-    v.set([step.eye[0], step.eye[1], step.eye[2], step.time], 16);
+    v.set([step.eye[0], step.eye[1], step.eye[2], step.floor?.fadeEndNdc ?? 0], 16);
     v.set([grain, step.floor?.gain ?? 0, step.floor?.y ?? 0, look.energyGain], 20);
     v.set([step.fogNear, step.fogFar, look.hotMix, step.rimGain], 24);
     this.device.queue.writeBuffer(this.viewBuffer, 0, v);
@@ -337,7 +339,7 @@ export class Renderer {
     });
     this.cleared = true;
     scene.setPipeline(this.fadePipeline);
-    scene.setBlendConstant([look.trail, look.trail, look.trail, look.trail]);
+    scene.setBlendConstant([trail, trail, trail, trail]);
     scene.draw(3);
     scene.setPipeline(this.grainPipeline);
     scene.setBindGroup(0, this.grainGroup);

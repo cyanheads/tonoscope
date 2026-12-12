@@ -13,7 +13,7 @@
 //           p1 = (rotA, rotB, -, norm)
 //
 // These mirror evaluateRawMode() in src/resonance/vessels.ts; change both together.
-// BESSEL_SAMPLES, BESSEL_X_MAX, LEGENDRE_SAMPLES, MAX_SLOTS and RIM_FRACTION are prepended by
+// WORKGROUP, BESSEL_SAMPLES, BESSEL_X_MAX, LEGENDRE_SAMPLES, MAX_SLOTS and RIM_FRACTION are prepended by
 // particle-system.ts.
 
 const PI: f32 = 3.14159265;
@@ -183,7 +183,7 @@ fn flow(p: vec3f, t: f32) -> vec3f {
   );
 }
 
-@compute @workgroup_size(256)
+@compute @workgroup_size(WORKGROUP)
 fn simulate(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= P.counts.x) { return; }

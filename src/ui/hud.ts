@@ -61,10 +61,16 @@ export class Hud {
   private aboutOpener: HTMLElement | undefined;
   private hintTimer = 0;
   private stripKey = '';
+  /** Includes wrapped captions and the device's bottom safe area. */
+  footerHeightPx = 0;
   private readonly handlers: HudHandlers;
 
   constructor(handlers: HudHandlers) {
     this.handlers = handlers;
+    const footer = required<HTMLElement>(document, '.plate');
+    new ResizeObserver(() => {
+      this.footerHeightPx = footer.offsetHeight;
+    }).observe(footer, { box: 'border-box' });
     document.addEventListener('click', this.onClick);
     window.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.toggleAbout(false);

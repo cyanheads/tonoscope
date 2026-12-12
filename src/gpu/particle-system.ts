@@ -63,7 +63,8 @@ export interface SimulationStep {
 }
 
 const PARAM_VEC4S = 7 + MAX_SLOTS * 3;
-const WORKGROUP = 256;
+/** Grains per workgroup in both the seed and simulation dispatches. */
+export const WORKGROUP = 256;
 
 export class ParticleSystem {
   readonly capacity: number;
@@ -113,6 +114,7 @@ export class ParticleSystem {
     });
 
     const header = [
+      `const WORKGROUP: u32 = ${WORKGROUP}u;`,
       `const BESSEL_SAMPLES: u32 = ${BESSEL_SAMPLES}u;`,
       `const BESSEL_X_MAX: f32 = ${BESSEL_X_MAX.toFixed(1)};`,
       `const LEGENDRE_SAMPLES: u32 = ${LEGENDRE_SAMPLES}u;`,

@@ -4,11 +4,13 @@
  * @module gpu/gpu-context
  */
 
+import { WORKGROUP } from './particle-system.ts';
+
 export interface GpuContext {
   readonly device: GPUDevice;
   readonly context: GPUCanvasContext;
   readonly format: GPUTextureFormat;
-  /** Largest grain count one vec4 storage buffer can hold on this device. */
+  /** Largest grain count that fits both a vec4 storage buffer and a single dispatch. */
   readonly maxGrains: number;
 }
 
@@ -41,6 +43,9 @@ export async function initGpu(canvas: HTMLCanvasElement): Promise<GpuInit> {
   }
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
-  const maxGrains = Math.floor(Math.min(maxStorageBufferBindingSize, maxBufferSize) / 16);
+  const maxGrains = Math.min(
+    Math.floor(Math.min(maxStorageBufferBindingSize, maxBufferSize) / 16),
+    device.limits.maxComputeWorkgroupsPerDimension * WORKGROUP,
+  );
   return { ok: true, gpu: { device, context, format, maxGrains } };
 }

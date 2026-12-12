@@ -9,6 +9,7 @@ import '@fontsource/im-fell-english/400-italic.css';
 import './ui/styles.css';
 
 import { AudioEngine, Microphone, setAudioSession } from './audio/index.ts';
+import { GrainBudget } from './gpu/grain-budget.ts';
 import {
   DEFAULT_LOOK,
   DEFAULT_PHYSICS,
@@ -17,6 +18,7 @@ import {
   ParticleSystem,
   Renderer,
 } from './gpu/index.ts';
+import { WORKGROUP } from './gpu/particle-system.ts';
 import { Instrument, Performer, pitchRangeFor } from './instrument/index.ts';
 import {
   Composer,
@@ -68,7 +70,7 @@ function requestedGrains(maxGrains: number): number {
       grains = Number(match[1]) * scale;
     }
   }
-  return Math.max(1 << 14, Math.min(maxGrains, Math.round(grains / 256) * 256));
+  return Math.max(1 << 14, Math.min(maxGrains, Math.round(grains / WORKGROUP) * WORKGROUP));
 }
 
 function intersect(vessel: Vessel, ray: Ray): Vec3 | null {
@@ -161,6 +163,7 @@ async function boot(): Promise<void> {
   };
 
   const particles = new ParticleSystem(device, requestedGrains(init.gpu.maxGrains), tables);
+  const budget = new GrainBudget();
   particles.seed(Math.floor(Math.random() * 2 ** 31));
   const renderer = new Renderer(device, init.gpu.format, particles);
   camera.setFraming(vesselAt(0).framing, true);
@@ -182,7 +185,11 @@ async function boot(): Promise<void> {
   let density = 0;
   const resize = (): void => {
     density = window.devicePixelRatio || 1;
-    const dpr = Math.min(density, 2);
+    const dpr = Math.min(
+      density,
+      2,
+      device.limits.maxTextureDimension2D / Math.max(stage.clientWidth, stage.clientHeight, 1),
+    );
     stage.width = Math.max(1, Math.floor(stage.clientWidth * dpr));
     stage.height = Math.max(1, Math.floor(stage.clientHeight * dpr));
     renderer.resize(stage.width, stage.height);
@@ -262,6 +269,7 @@ async function boot(): Promise<void> {
       syncAudioSession();
       instrument.releaseAll(now, 'voice');
       voice = null;
+      voicePending = null;
     }
     if (next === 'listen') composer.reset(now);
     if (next !== 'sing') return;
@@ -311,7 +319,7 @@ async function boot(): Promise<void> {
     if (/^Digit[1-4]$/.test(event.code)) setVessel(Number(event.code.slice(5)) - 1);
     if (event.code === 'Space') {
       event.preventDefault();
-      void setWay(way === 'listen' ? 'play' : 'listen');
+      if (!event.repeat) void setWay(way === 'listen' ? 'play' : 'listen');
     }
   });
 
@@ -324,6 +332,7 @@ async function boot(): Promise<void> {
       wakeAudio();
       return;
     }
+    budget.reset();
     if (way === 'sing') void setWay('play');
     instrument.releaseAll(clock());
     audio?.sleep();
@@ -366,9 +375,12 @@ async function boot(): Promise<void> {
       });
       voice = { id, degree, midi, heardAt: now };
       voicePending = null;
-    } else if (voice && now - voice.heardAt > 0.3) {
-      instrument.noteOff(now, voice.id);
-      voice = null;
+    } else {
+      voicePending = null;
+      if (voice && now - voice.heardAt > 0.3) {
+        instrument.noteOff(now, voice.id);
+        voice = null;
+      }
     }
   }
 
@@ -433,7 +445,6 @@ async function boot(): Promise<void> {
   let stirStrength = 0;
   let last = clock();
   let frame = 0;
-  let slowTime = 0;
   const startedAt = last;
 
   function updateTint(excitations: readonly Excitation[], dt: number): void {
@@ -521,7 +532,8 @@ async function boot(): Promise<void> {
 
     // A move to a display of another density changes devicePixelRatio without a resize event.
     if ((window.devicePixelRatio || 1) !== density) resize();
-    const view = camera.update(dt, stage.width / stage.height);
+    const footerFraction = hud.footerHeightPx / window.innerHeight;
+    const view = camera.update(dt, stage.width / stage.height, footerFraction);
     const encoder = device.createCommandEncoder({ label: 'frame' });
     particles.encode(encoder, {
       time: now - startedAt,
@@ -541,7 +553,11 @@ async function boot(): Promise<void> {
       viewProj: view.viewProj,
       eye: view.eye,
       time: now - startedAt,
-      floor: vessel.floorY === null ? null : { y: vessel.floorY, gain: 0.16 },
+      dt,
+      floor:
+        vessel.floorY === null
+          ? null
+          : { y: vessel.floorY, gain: 0.16, fadeEndNdc: 2 * footerFraction - 1 },
       rimGain: vessel.floorY === null ? 0.22 : 0,
       tint,
       fogNear: camera.range - 1.1,
@@ -552,14 +568,9 @@ async function boot(): Promise<void> {
     device.queue.submit([encoder.finish()]);
     if (captureRequested) capture();
 
-    // Shed grains if this device cannot hold a smooth frame rate.
-    if (now - startedAt > 4) {
-      slowTime = dt > 1 / 38 ? slowTime + dt : Math.max(0, slowTime - dt * 0.5);
-      if (slowTime > 1.5 && particles.count > 1 << 18) {
-        particles.setCount(particles.count * 0.7);
-        slowTime = 0;
-        console.info(`[tonoscope] reduced to ${particles.count.toLocaleString()} grains`);
-      }
+    if (now - startedAt > 4 && particles.count > 1 << 18 && budget.shouldReduce(dt, device.queue)) {
+      particles.setCount(Math.max(1 << 18, particles.count * 0.7));
+      console.info(`[tonoscope] reduced to ${particles.count.toLocaleString()} grains`);
     }
 
     hud.updateFigures(

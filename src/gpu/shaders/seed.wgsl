@@ -1,7 +1,7 @@
 // Initial grain layout: a thin spiral nebula, which the first vessel morph gathers onto the plate.
 // Shares SimParams and bindings with simulate.wgsl (concatenated before compilation).
 
-@compute @workgroup_size(256)
+@compute @workgroup_size(WORKGROUP)
 fn seed(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= P.counts.x) { return; }
