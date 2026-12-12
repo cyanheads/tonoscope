@@ -60,7 +60,7 @@ A vibrating surface never moves all at once. It splits into regions swinging in 
 - Glass-harmonica voices, a generated hall reverb, a ping-pong delay and a low drone, all synthesized with the Web Audio API. No audio files ship.
 - Changing resonator sends every grain flying to the new vessel along a divergence-free swirl.
 - The strip of figures along the bottom is drawn from the same mode math, one engraving per note.
-- Sheds grains automatically on devices that cannot hold a smooth frame rate.
+- Reduces the grain count when slow frames coincide with sustained GPU work. A browser capped at 30 Hz can keep the full figure.
 
 ## Getting started
 
@@ -83,7 +83,7 @@ No environment variables. One URL parameter:
 
 | Parameter | Default | What it does |
 |:---|:---|:---|
-| `grains` | `4m` desktop, `1m` touch devices | Grain count, e.g. `?grains=8m` or `?grains=500k`. Capped by the GPU's storage-buffer limit |
+| `grains` | `4m` desktop, `1m` touch devices | Grain count, e.g. `?grains=8m` or `?grains=500k`. Capped by the GPU's storage and compute dispatch limits |
 
 ## Running
 
@@ -109,6 +109,7 @@ No environment variables. One URL parameter:
 | `src/view/` | Orbit camera and matrix math |
 | `src/ui/` | Page chrome: title page, captions, figure strip, about panel, styles |
 | `public/_headers` | Security and cache headers served with every file (CSP, permissions, HSTS) |
+| `public/.assetsignore` | Files Wrangler can upload from `dist/`. Update this when adding public assets |
 | `wrangler.jsonc` | Cloudflare Workers static-assets config and the custom domain |
 | `tests/` | Vitest suites mirroring `src/` |
 | `scripts/` | Changelog builder, snapshot tool |
