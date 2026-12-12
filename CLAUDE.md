@@ -65,8 +65,12 @@ Input or composer → `Instrument` notes → `packSlots` (≤ 8 slots) → `simu
 | "grains feel sluggish / too jumpy" | `DEFAULT_PHYSICS` in `src/gpu/particle-system.ts`; onset jolt in `Instrument.agitation` |
 | "change the scale / key" | `src/music/scale.ts` (`LYDIAN_STEPS`, `TONIC_MIDI`), composer progression, key-map tests |
 | "take screenshots", "show me" | `bun run dev` then `bun run snapshot` |
-| "deploy it", "ship it live", "push to the site" | `bun run deploy`, then verify https://tonoscope.caseyjhand.com returns the new asset hashes and run `bun run snapshot --url https://tonoscope.caseyjhand.com/` |
+| "deploy it", "ship it live", "push to the site" | Prepare the release below, run `bun run deploy`, verify the asset hashes at https://tonoscope.caseyjhand.com and run `bun run snapshot --url https://tonoscope.caseyjhand.com/`. Finish the GitHub release. |
 
-## Commit stance
+## Commits and releases
 
-Public (Apache-2.0), Claude-maintained repo: commit and push verified work as it lands once `bun run check` is green. Everything tracked is public, so hosting-account settings, secrets and local paths stay out of it. Versioned releases add a `changelog/` entry and rebuild `CHANGELOG.md`; the site updates only when `bun run deploy` runs — pushing to GitHub deploys nothing.
+Commit and push verified work after `bun run check` passes. Everything tracked is public (Apache-2.0). Keep hosting-account settings, secrets and local paths out of the repo. Only `bun run deploy` updates the site.
+
+Before finishing a batch of user-facing changes, compare the full diff since the last release, including commits already pushed. Cut one release for the batch, even if the site is already live. Use a patch for fixes and performance work, a minor for new capabilities. Docs and tooling alone can wait for the next release.
+
+Update `package.json`, the README badge and the dated `changelog/<series>/<version>.md` entry. Run `bun run changelog:build`, then `bun run check`. Commit the release metadata, push the annotated `v<version>` tag and publish the GitHub Release from its notes. Verify the remote tag resolves to the release commit and the published notes match. Reuse an existing release when redeploying unchanged code.
