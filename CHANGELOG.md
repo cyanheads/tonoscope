@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.1.4](changelog/0.1.x/0.1.4.md) — 2026-12-30
+
+Tapped notes ring out instead of cutting off, lattice figures and stirring behave the same at any refresh rate, and Space presses the button you tabbed to.
+
 ## [0.1.3](changelog/0.1.x/0.1.3.md) — 2026-12-12
 
 Trails keep their brightness and duration across refresh rates. Sing detects pitch faster, and Safari trackpad pinches zoom the instrument.
