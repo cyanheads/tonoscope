@@ -109,10 +109,15 @@ export class Performer {
     this.hooks.onPlay();
   }
 
-  private readonly releaseEverything = (): void => {
+  private releaseKeys(): void {
     const now = this.hooks.now();
     for (const id of this.keys.values()) this.instrument.noteOff(now, id);
     this.keys.clear();
+  }
+
+  private readonly releaseEverything = (): void => {
+    this.releaseKeys();
+    const now = this.hooks.now();
     for (const press of this.presses.values()) {
       if (press.noteId !== null) this.instrument.noteOff(now, press.noteId);
     }
@@ -277,6 +282,8 @@ export class Performer {
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
+    // macOS sends no keyup for a letter let go while Command is down, so its note would never end.
+    if (event.key === 'Meta') this.releaseKeys();
     const id = this.keys.get(event.code);
     if (id === undefined) return;
     this.instrument.noteOff(this.hooks.now(), id);

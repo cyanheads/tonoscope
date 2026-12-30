@@ -73,12 +73,25 @@ it('counts a touch pinch only once and rebases the surviving pair without a jump
   expect(camera.range).toBeCloseTo(initial / 1.5, 5);
 });
 
+const press = (type: 'keydown' | 'keyup', code: string, key = '') =>
+  window.dispatchEvent(Object.assign(new Event(type), { code, key }));
+
 it('accepts the same key immediately after hiding without a blur or keyup', () => {
   const { instrument } = setup();
-  const hit = () => window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyZ' }));
-  hit();
+  press('keydown', 'KeyZ');
   document.dispatchEvent(new Event('visibilitychange'));
   expect(instrument.excitations(20)).toEqual([]);
-  hit();
+  press('keydown', 'KeyZ');
+  expect(instrument.soundingCount).toBe(1);
+});
+
+it('lets go of keys whose keyup macOS withheld while Command was down', () => {
+  const { instrument } = setup();
+  press('keydown', 'KeyZ');
+  press('keydown', 'MetaLeft', 'Meta');
+  expect(instrument.excitations(20)).toHaveLength(1);
+  press('keyup', 'MetaLeft', 'Meta');
+  expect(instrument.excitations(20)).toEqual([]);
+  press('keydown', 'KeyZ');
   expect(instrument.soundingCount).toBe(1);
 });

@@ -317,7 +317,7 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (event) => {
     if (!started || event.metaKey || event.ctrlKey || event.altKey || hud.aboutOpen) return;
     if (/^Digit[1-4]$/.test(event.code)) setVessel(Number(event.code.slice(5)) - 1);
-    if (event.code === 'Space') {
+    if (event.code === 'Space' && !hud.buttonAwaitsSpace) {
       event.preventDefault();
       if (!event.repeat) void setWay(way === 'listen' ? 'play' : 'listen');
     }

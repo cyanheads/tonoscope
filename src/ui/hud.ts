@@ -59,6 +59,8 @@ export class Hud {
   private figureButtons = new Map<number, FigureButton>();
   /** The control that opened the about panel, which gets focus back when it closes. */
   private aboutOpener: HTMLElement | undefined;
+  /** The button last reached by keyboard, or null once focus lands anywhere by pointer. */
+  private tabbedTo: Element | null = null;
   private hintTimer = 0;
   private stripKey = '';
   /** Includes wrapped captions and the device's bottom safe area. */
@@ -72,6 +74,11 @@ export class Hud {
       this.footerHeightPx = footer.offsetHeight;
     }).observe(footer, { box: 'border-box' });
     document.addEventListener('click', this.onClick);
+    // Read as focus arrives: the first key pressed after a click turns :focus-visible on as well.
+    document.addEventListener('focusin', ({ target }) => {
+      const tabbed = target instanceof Element && target.matches('button:focus-visible');
+      this.tabbedTo = tabbed ? target : null;
+    });
     window.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.toggleAbout(false);
     });
@@ -92,6 +99,11 @@ export class Hud {
 
   get aboutOpen(): boolean {
     return !this.about.hidden;
+  }
+
+  /** A button reached by keyboard has focus, so Space belongs to it. */
+  get buttonAwaitsSpace(): boolean {
+    return this.tabbedTo !== null && this.tabbedTo === document.activeElement;
   }
 
   /**
