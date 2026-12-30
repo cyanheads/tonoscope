@@ -11,7 +11,7 @@ import { GlassVoice, type VoiceOptions } from './glass-voice.ts';
 /**
  * Most voices sounding at once. Each is up to 13 oscillators, so a fast run or a mashed keyboard
  * would otherwise pile graphs up faster than they ring out and crackle on phones. Listen's own
- * texture, counted until each voice leaves the graph, has a median of 6 and a 99th percentile
+ * texture, counted until each voice leaves the graph, has a median of 7 and a 99th percentile
  * of 10, so the cap all but never touches it, and the oldest released voice goes first.
  */
 export const MAX_VOICES = 12;

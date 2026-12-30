@@ -40,8 +40,8 @@ export class GlassVoice {
   private readonly ctx: AudioContext;
   private readonly output: GainNode;
   private readonly bow: GainNode | null;
-  /** Every source, so a stolen voice can stop them all at once. */
-  private readonly sources: OscillatorNode[] = [];
+  /** Sources still running. The voice leaves the graph when the last one ends. */
+  private readonly sources = new Set<OscillatorNode>();
   /** Bowed-layer sources, stopped on release; struck partials stop themselves. */
   private readonly sustained: OscillatorNode[] = [];
   private state: VoiceState;
@@ -62,7 +62,6 @@ export class GlassVoice {
     });
     tone.connect(this.output).connect(panner).connect(destination);
 
-    let longest = 0;
     for (const partial of STRUCK) {
       const pf = frequency * partial.ratio;
       if (pf > 15000) continue;
@@ -73,10 +72,8 @@ export class GlassVoice {
       amp.gain.linearRampToValueAtTime(partial.gain, now + 0.004);
       amp.gain.setTargetAtTime(0, now + 0.004, decay);
       osc.connect(amp).connect(tone);
-      osc.start(now);
+      this.run(osc, now);
       osc.stop(now + decay * 7 + 0.1);
-      this.sources.push(osc);
-      longest = Math.max(longest, decay * 7);
     }
 
     if (options.bowed) {
@@ -98,17 +95,13 @@ export class GlassVoice {
         vibratoDepth.connect(osc.frequency);
         const amp = new GainNode(ctx, { gain });
         osc.connect(amp).connect(this.bow);
-        osc.start(now);
         this.sustained.push(osc);
       }
-      vibrato.start(now);
-      tremolo.start(now);
       this.sustained.push(vibrato, tremolo);
-      this.sources.push(...this.sustained);
+      for (const osc of this.sustained) this.run(osc, now);
       this.bow.connect(tone);
     } else {
       this.bow = null;
-      window.setTimeout(() => this.disconnect(), (longest + 0.5) * 1000);
     }
   }
 
@@ -130,7 +123,6 @@ export class GlassVoice {
     this.bow.gain.cancelScheduledValues(now);
     this.bow.gain.setTargetAtTime(0, now, 0.45);
     for (const osc of this.sustained) osc.stop(now + 3.5);
-    window.setTimeout(() => this.disconnect(), 4000);
   }
 
   /** Cut the voice short to make room for another: gone in a tenth of a second, without a click. */
@@ -141,11 +133,16 @@ export class GlassVoice {
     this.output.gain.cancelScheduledValues(now);
     this.output.gain.setTargetAtTime(0, now, 0.015);
     for (const osc of this.sources) osc.stop(now + 0.1);
-    window.setTimeout(() => this.disconnect(), 150);
   }
 
-  private disconnect(): void {
-    this.state = 'ended';
-    this.output.disconnect();
+  private run(osc: OscillatorNode, at: number): void {
+    this.sources.add(osc);
+    osc.addEventListener('ended', () => {
+      this.sources.delete(osc);
+      if (this.sources.size > 0) return;
+      this.state = 'ended';
+      this.output.disconnect();
+    });
+    osc.start(at);
   }
 }
