@@ -7,6 +7,5 @@
 /assets/*
 !/assets/*.js
 !/assets/*.css
-!/assets/*.woff
 !/assets/*.woff2
 .*

@@ -49,15 +49,15 @@
     "changelog:check": "bun run scripts/build-changelog.ts --check"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.14",
-    "@types/bun": "^1.4.2",
+    "@biomejs/biome": "^2.6.12",
+    "@types/bun": "^1.5.0",
     "@webgpu/types": "^0.1.74",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.177.0"
   },
   "dependencies": {
-    "@fontsource/im-fell-english": "^5.3.0"
+    "@fontsource/im-fell-english": "^6.0.0"
   }
 }
