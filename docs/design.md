@@ -28,7 +28,7 @@ How Tonoscope turns a note into a figure, and why it is built the way it is.
 
 - **WebGPU only, no WebGL fallback.** The simulation needs compute shaders and storage buffers at millions of grains; a WebGL port would be a second renderer to maintain for a shrinking audience. Unsupported browsers get a clear message.
 - **Points, not splats.** One-pixel additive points read as fine sand at 4 M grains and cost far less than atomic splatting; bloom supplies the glow.
-- **Frame timing.** Trail decay and the light added by each grain use the same elapsed time so a change in refresh rate preserves brightness. On slow frames the renderer occasionally measures how long the GPU queue takes to drain. Only repeated slow completions reduce the grain count, so a power-saving frame cap alone keeps the full figure.
+- **Frame timing.** Trail decay, the light added by each grain, the lattice's pull and the pointer's push all scale with elapsed time, so brightness, settling and stirring match across refresh rates. On slow frames the renderer occasionally measures how long the GPU queue takes to drain. Only repeated slow completions reduce the grain count, so a power-saving frame cap alone keeps the full figure.
 - **Physics tuned for legibility over exactness.** Grains hop and slide like sand but also get a Newton-step pull and an onset jolt. Pure hop-diffusion left most of a new figure empty when a figure was already on the plate.
 - **Higher pitch, finer figure.** Degree order is ascending mode frequency in every vessel, matching what Chladni and Jenny observed.
 - **D Lydian across three octaves.** Any combination of notes in it sounds consonant enough for idle clicking; the raised fourth keeps it bright.

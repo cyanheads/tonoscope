@@ -303,9 +303,13 @@ fn simulate(@builtin(global_invocation_id) gid: vec3u) {
     v = n * vr + vt;
   } else {
     // Lattice: grains diffuse through the volume and are trapped on the nodal surface.
+    // Kick, damping and pull are tuned per 1/60 s and scaled so any refresh rate settles alike.
     let kick = P.physics2.y * sqrt(dt * 60.0);
     let jolt = max(a, shake * 1.4);
-    v = v * pow(P.physics2.z, dt * 60.0) + randUnit3(&rng) * jolt * kick + slide * P.physics2.z * 0.12;
+    let damping = P.physics2.z;
+    let keep = pow(damping, dt * 60.0);
+    let pull = damping * 0.12 * (1.0 - keep) / (1.0 - damping);
+    v = v * keep + randUnit3(&rng) * jolt * kick + slide * pull;
   }
 
   // A moving pointer stirs the grains like a fingertip through sand.
@@ -316,9 +320,10 @@ fn simulate(@builtin(global_invocation_id) gid: vec3u) {
     if (dist < radius) {
       let f = 1.0 - dist / radius;
       let push = P.pointerMotion.xyz * 0.9 + normalize(d + vec3f(1e-5)) * 0.35;
-      v += push * f * f * P.pointer.w;
+      let force = f * f * P.pointer.w * dt * 60.0;
+      v += push * force;
       if (vessel <= 1u) {
-        v.y += f * f * P.pointer.w * 0.9;
+        v.y += force * 0.9;
         p.y = max(p.y, 0.0002);
       }
       energy = max(energy, f * P.pointer.w * 0.6);
