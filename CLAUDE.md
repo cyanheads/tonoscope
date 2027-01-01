@@ -1,5 +1,11 @@
 # tonoscope
 
+**Visibility:** public
+**GitHub Issues:** yes — run `gh issue list` before starting; file what you don't fix
+**Releases:** yes — version bump, dated changelog, annotated tag, GitHub Release
+**Gate:** `bun run check`
+**Ships to:** tonoscope.caseyjhand.com, with `bun run deploy`
+
 A browser instrument that makes sound visible: each note excites a standing-wave mode of one of four resonators (plate, drum, sphere, lattice), and ~4 M WebGPU grains settle into its figure while a synthesized glass voice rings. Static Vite + TypeScript site, no backend, live at https://tonoscope.caseyjhand.com (Cloudflare Workers static assets).
 
 **Orientation:** this file is the behavioral layer; `README.md` has the surface and structure, `docs/design.md` the physics, frame flow and recorded decisions.
